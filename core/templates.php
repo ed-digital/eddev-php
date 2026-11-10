@@ -175,6 +175,8 @@ class EDTemplates {
       // Generate the data
       $data = [
         'view' => preg_replace("/(^views\/|\.tsx)/", "", $templateFile),
+        /** BCP 47 language tag for the <html lang> attribute, eg. "en-US", "ja", "ko-KR" */
+        'lang' => self::getLanguage(),
         /** Admin data gets rot13 and base64 encoded. It's obfuscated enough to prevent casual inspection */
         'admin' => str_rot13(base64_encode(json_encode($adminData)))
       ];
@@ -225,10 +227,21 @@ class EDTemplates {
       } else {
         $_preload = AssetManifest::collectTags();
         $_content = "<script>window._PAGE_DATA = " . json_encode($data) . "</script>" . AssetManifest::collectMainTag();
+        $_lang = $data['lang'];
         include(ED()->themePath . "/index.php");
       }
       exit;
     }, 1000, 1);
+  }
+
+  /**
+   * The language of the current request, as a BCP 47 tag ("en-US", "ja", "ko-KR").
+   *
+   * This is the value WordPress's own language_attributes() uses, so it follows the
+   * per-request locale set by multilingual plugins like Polylang or WPML.
+   */
+  static function getLanguage() {
+    return get_bloginfo('language') ?: 'en';
   }
 
   static function getMeta() {

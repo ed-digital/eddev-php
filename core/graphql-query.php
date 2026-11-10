@@ -87,10 +87,20 @@ class GraphQLQuery {
       $result = null;
     } else {
       \QueryMonitor::push($this->name, $this->type);
-      $result = graphql([
-        'query' => $this->queryText,
-        'variables' => $this->variables
-      ]);
+      // WPGraphQL's NodeResolver writes to the global $wp (request, query_vars,
+      // matched_rule, …) whenever a query resolves a node by URI, and never restores it.
+      // Since we run queries in-process mid-render, anything reading $wp afterwards — e.g.
+      // SEO plugins building the canonical/current URL in wp_head — would otherwise see
+      // whichever URI the last query happened to resolve.
+      $wpState = self::snapshotWP();
+      try {
+        $result = graphql([
+          'query' => $this->queryText,
+          'variables' => $this->variables
+        ]);
+      } finally {
+        self::restoreWP($wpState);
+      }
       if (isset($result['errors'])) {
         unset($result['errors']);
       }
@@ -105,6 +115,23 @@ class GraphQLQuery {
     }
 
     return $result;
+  }
+
+  private static function snapshotWP() {
+    global $wp;
+    return is_object($wp) ? get_object_vars($wp) : null;
+  }
+
+  /**
+   * Restore onto the same object rather than replacing $wp: other code (including
+   * WPGraphQL's NodeResolver) holds a handle to it.
+   */
+  private static function restoreWP($state) {
+    global $wp;
+    if (!$state || !is_object($wp)) return;
+    foreach ($state as $key => $value) {
+      $wp->$key = $value;
+    }
   }
 
   public function shouldBypassCache() {
