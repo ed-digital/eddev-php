@@ -169,9 +169,12 @@ class EDBlocks {
     }
   }
 
-  static function tagCoreBlocks($tag, $blocks) {
-    foreach ($blocks as $block) {
-      self::$coreBlockTags[$block][] = $tag;
+  static function tagCoreBlocks($tags, $blocks) {
+    $tags = is_array($tags) ? $tags : [$tags];
+    foreach ($tags as $tag) {
+      foreach ($blocks as $block) {
+        self::$coreBlockTags[$block][] = $tag;
+      }
     }
   }
 
