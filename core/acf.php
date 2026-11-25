@@ -152,6 +152,11 @@ if (class_exists("acf_field")) {
       */
 
     function load_value($value, $post_id, $field) {
+      // Post meta blocks (acf_add_block_meta_values) can feed an already-loaded value back through load_value.
+      if (!is_string($value) && !is_null($value)) {
+        return $value;
+      }
+
       $loadValue = $this->hooks['loadValue'];
       if ($loadValue) {
         $value = $loadValue($value, $post_id, $field);
