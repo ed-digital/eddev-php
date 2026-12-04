@@ -138,6 +138,8 @@ class GraphQLQuery {
     $result = false;
     if (ED()->isDev) $result = true;
     if (\ED\early_user_logged_in() || current_user_can("edit_posts")) $result = true;
+    // The response may be specific to whoever is authorised, so don't share it through transients or cache headers.
+    if (\ED\request_has_authorization()) $result = true;
     return $result;
   }
 
