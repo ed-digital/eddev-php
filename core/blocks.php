@@ -234,6 +234,10 @@ class EDBlocks {
 
     $result = is_array($result) ? $result : [];
 
+    if (!empty($args['values'])) {
+      $result['__values'] = EDDynamicValues::resolve($args['values']);
+    }
+
     // Add the client ID to the result, so our JS code can pick it up in the editor.
     $result['__clientId'] = preg_replace("/^block_/", "", $args['id']);
 
@@ -352,6 +356,7 @@ class BlockQL extends Config {
               return $blocks;
             }
             $blocks = $this->processBlocks(parse_blocks($content), $root->ID, $args);
+            EDDynamicValues::resolveBlocks($blocks);
             if (@isset($post->post_type) && $post->post_type === 'wp_template_part' && is_array($blocks)) {
               foreach ($blocks as &$block) {
                 $block['part'] = $root->post_name;
@@ -506,7 +511,9 @@ class BlockQL extends Config {
   }
 
   public function parseBlocks($content, $postID) {
-    return $this->processBlocks(parse_blocks($content), $postID);
+    $blocks = $this->processBlocks(parse_blocks($content), $postID);
+    EDDynamicValues::resolveBlocks($blocks);
+    return $blocks;
   }
 
   public static function runBlockQuery($meta, $attributes, $postID) {
@@ -596,14 +603,9 @@ class BlockQL extends Config {
       if (isset($block['attrs']['inline'])) {
         $block['inline'] = $block['attrs']['inline'];
       }
-      if (isset($block['attrs']['values'])) {
-        $block['values'] = [];
-        foreach ($block['attrs']['values'] as $type => $values) {
-          $block['values'] = [];
-          foreach ($values as $key => $value) {
-            $block['values'][$type][$key] = EDInlineTypes::resolveValue($type, $value);
-          }
-        }
+      // Dynamic values are resolved all at once, after the whole block tree has been processed
+      if (!empty($block['attrs']['values'])) {
+        $block['values'] = $block['attrs']['values'];
       }
 
       $block['flags'] = @$meta['flags'];

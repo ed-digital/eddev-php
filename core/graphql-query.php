@@ -9,6 +9,7 @@ class GraphQLQuery {
   public $queryText = "";
   public $cacheTime = 0;
   public $variables = [];
+  public $rootValue = null;
   public $decorator = null;
   public $decoratorCacheKey = '';
 
@@ -96,7 +97,8 @@ class GraphQLQuery {
       try {
         $result = graphql([
           'query' => $this->queryText,
-          'variables' => $this->variables
+          'variables' => $this->variables,
+          'root_value' => $this->rootValue
         ]);
       } finally {
         self::restoreWP($wpState);
@@ -245,6 +247,7 @@ class QueryLoader {
 class FragmentLoader {
 
   static $cache;
+  private static $byName = null;
 
   static function getAll() {
     if (self::$cache) return self::$cache;
@@ -257,6 +260,42 @@ class FragmentLoader {
       $output[] = file_get_contents($frag);
     }
     return "\n\n" . implode("\n\n", $output);
+  }
+
+  /**
+   * Returns the source of the named fragments, along with any fragments they depend on.
+   */
+  static function getFor(array $names) {
+    $all = self::getByName();
+    $output = [];
+    while ($names) {
+      $name = array_pop($names);
+      if (isset($output[$name]) || !isset($all[$name])) continue;
+      $output[$name] = $all[$name];
+      preg_match_all('/\.\.\.\s*(\w+)/', $all[$name], $matches);
+      array_push($names, ...array_diff($matches[1], ['on']));
+    }
+    return implode("\n\n", $output);
+  }
+
+  static function has($name) {
+    return isset(self::getByName()[$name]);
+  }
+
+  private static function getByName() {
+    if (self::$byName !== null) return self::$byName;
+    self::$byName = [];
+    $fragments = self::getOptimized();
+    if (!$fragments) {
+      // No generated fragments, so split up the source files
+      $fragments = preg_split('/^(?=\s*fragment\s)/m', self::getAll());
+    }
+    foreach ($fragments as $fragment) {
+      if (preg_match('/^\s*fragment\s+(\w+)/', $fragment, $matches)) {
+        self::$byName[$matches[1]] = trim($fragment);
+      }
+    }
+    return self::$byName;
   }
 
   static function getOptimized() {

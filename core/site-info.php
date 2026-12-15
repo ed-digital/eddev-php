@@ -78,6 +78,7 @@ class EDSiteInfo {
     $info['scalarTypes'] = EDTypeScriptRegistry::getTypes();
     $info['postMetaTypes'] = EDTypeScriptRegistry::getPostMeta();
     $info['scalarTypeImports'] = EDTypeScriptRegistry::getTypeImports();
+    $info['dynamicValues'] = (object)EDDynamicValues::getFragmentNames();
 
     return $info;
   }

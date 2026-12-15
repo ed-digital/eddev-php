@@ -613,6 +613,23 @@ class EDCore {
   }
 
   /**
+   * Registers a dynamic value type, which can be stored on blocks and resolved via GraphQL without using ACF.
+   *
+   * Read and write these values in React using `createUseDynamicValue` from `eddev/blocks`.
+   *
+   * @param string $name A unique camelCase name, eg. "image"
+   * @param array $args Should include:
+   *  - "resolve" => fn($input, $context, $info), which receives the stored input and returns the GraphQL source value.
+   *                 Use `$context->get_loader('post')->load_deferred($id)` for posts/media, so that lookups are batched.
+   *  - "type" => An existing GraphQL type to output, eg. "MediaItem"
+   *  - "objectType" => Or, the config for a new GraphQL object type, which will be named "EDValue_{Name}"
+   *  - "fragment" => The name of the fragment to select (default "EDValue_{Name}")
+   */
+  function registerDynamicValue(string $name, array $args) {
+    EDDynamicValues::register($name, $args);
+  }
+
+  /**
    * Registers an ACF enum field type.
    * 
    * @param string $name The name of the enum field type
