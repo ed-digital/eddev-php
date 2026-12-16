@@ -24,7 +24,16 @@ class ACFEnums {
    */
   static function register(ACFEnumItem $field) {
     self::$field_types[$field->name] = $field;
-    add_filter("acf/load_field/type={$field->name}", [__CLASS__, 'load_field']);
+    add_filter("acf/load_field/type={$field->name}", static function ($config) use ($field) {
+      $config['choices'] = $field->choices;
+      return $config;
+    });
+    add_filter("acf/prepare_field/type={$field->name}", static function ($config) use ($field) {
+      if (is_admin() && !acf_is_screen('acf-field-group')) {
+        $config['type'] = $field->base_type;
+      }
+      return $config;
+    });
     add_filter("acf/load_value/type={$field->name}", [__CLASS__, 'load_value'], 10, 3);
 
     /** Create a scalar type, with a TypeScript union of all options */
@@ -116,22 +125,6 @@ class ACFEnums {
       }
     }
     return $value;
-  }
-
-  /**
-   * Hook into ACF to load the field type
-   * The choices get injected, and the 'type' is changed to the base type
-   * The type is only changed when loaded in the admin — otherwise, it's left as-is to ensure the GraphQL type can be resolved later
-   */
-  static function load_field($field) {
-    if (isset(self::$field_types[$field['type']])) {
-      $field_type = self::$field_types[$field['type']];
-      $field['choices'] = $field_type->choices;
-      if (is_admin() && !acf_is_screen('acf-field-group')) {
-        $field['type'] = $field_type->base_type;
-      }
-    }
-    return $field;
   }
 
   /** Register all field types with the ACF registry */

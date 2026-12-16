@@ -17,6 +17,7 @@ class EDBlocks {
     $config = new BlockQL();
     add_action('graphql_register_types', [$config, 'init']);
     add_action('wpgraphql/acf/type_registry/init', [$config, 'registerBlockFields']);
+    add_filter('acf/load_field_group', [$config, 'nameBlockGroup']);
     add_filter('wpgraphql/acf/pre_get_node_acf_id', function ($id, $node) {
       return $node instanceof BlockQLRoot ? $node->id : $id;
     }, 10, 2);
@@ -291,9 +292,9 @@ class BlockQL {
     register_graphql_field('RootQuery', 'block', [
       'type' => ['non_null' => 'CurrentBlock'],
       'description' => "The current Gutenberg block in context.",
-      'resolve' => function ($root, $args, $context, $info) {
-        return new BlockQLRoot();
-      }
+      'resolve' => static fn($root) => ($root['block'] ?? null) instanceof BlockQLRoot
+        ? $root['block']
+        : new BlockQLRoot(0)
     ]);
 
     register_graphql_scalar("ContentBlocks", [
@@ -373,27 +374,40 @@ class BlockQL {
     register_graphql_interfaces_to_types(['WithContentBlocks'], ['ContentNode']);
   }
 
+  private function blocksForGroup(array $group): array {
+    $blocks = [];
+    foreach ($group['location'] ?? [] as $rules) {
+      foreach ($rules as $rule) {
+        if ($rule['operator'] !== '==' || $rule['param'] !== 'block') continue;
+        $block = EDBlocks::getBlock($rule['value']);
+        if ($block) $blocks[$block['id']] = $block;
+      }
+    }
+    return $blocks;
+  }
+
+  public function nameBlockGroup(array $group): array {
+    // WPGraphQL names nested types from the original ACF group. Titles aren't unique.
+    if (empty($group['graphql_field_name']) && empty($group['graphql_type_name']) && $this->blocksForGroup($group)) {
+      $group['graphql_type_name'] = 'Ed_' . $group['key'];
+    }
+    return $group;
+  }
+
   public function registerBlockFields(Registry $registry) {
     // ACF also creates a registry when displaying field group settings.
     if (!doing_action('graphql_register_types')) return;
 
-    // Several ACF groups can contribute to the same block or post meta field.
     $groups = [];
     foreach (acf_get_field_groups() as $group) {
       $targets = [];
-      foreach ($group['location'] as $ruleset) {
-        foreach ($ruleset as $rule) {
-          if ($rule['operator'] !== '==' || $rule['param'] !== 'block') continue;
-          $block = EDBlocks::getBlock($rule['value']);
-          if (!$block) continue;
-
-          $targets['CurrentBlock'][$block['graphqlFieldName']] = true;
-          $meta = $block['postmeta'] ?? null;
-          foreach ($meta['postTypes'] ?? [] as $postType) {
-            $type = get_post_type_object($postType)->graphql_single_name ?? null;
-            if ($type && !empty($meta['fieldName'])) {
-              $targets[$type][$meta['fieldName']] = true;
-            }
+      foreach ($this->blocksForGroup($group) as $block) {
+        $targets['CurrentBlock'][$block['graphqlFieldName']] = true;
+        $meta = $block['postmeta'] ?? null;
+        foreach ($meta['postTypes'] ?? [] as $postType) {
+          $type = get_post_type_object($postType)->graphql_single_name ?? null;
+          if ($type && !empty($meta['fieldName'])) {
+            $targets[$type][$meta['fieldName']] = true;
           }
         }
       }
@@ -448,38 +462,23 @@ class BlockQL {
   }
 
   public static function runBlockQuery($meta, $attributes, $postID) {
-    // Determine if this is a 'post meta' block
-    $isPostMetaBlock = isset($meta['use_post_meta']) && $meta['use_post_meta'];
-
-    // Get the GraphQL parameters
     $params = EDTemplates::$queryParams ?? EDTemplates::getQueryParams();
-
-    // Override the postId parameter when provided
     if ($postID) {
       $params['postId'] = $postID;
     }
 
-    // ed_dump("Params for block \"" . $meta['id'] . "\": ", $params, $postID);
-
-    // Load the query
     $query = new \ED\GraphQLQuery("blocks/" . $meta['id'], $params);
-
     if (!$query->exists()) return null;
 
-    $willExecute = $query->prepare();
-    if ($willExecute) {
-      if (!isset($attributes['id'])) {
-        $attributes['id'] = "block_" . acf_get_block_id($attributes, [], isset($meta['use_post_meta']));
-      }
-      BlockQLRoot::setContext($attributes);
-
-      // For post meta blocks, setup additional context from ACF
-      if ($isPostMetaBlock) {
-        acf_add_block_meta_values($attributes, $postID);
-      }
+    $usePost = !empty($meta['use_post_meta']) && $postID && empty($attributes['data']);
+    $id = $usePost ? $postID : wp_unique_id('block_ed_');
+    $query->rootValue = ['block' => new BlockQLRoot($id)];
+    if (!$usePost) acf_setup_meta($attributes['data'] ?? [], $id, false);
+    try {
+      $result = $query->getResult();
+    } finally {
+      if (!$usePost) acf_reset_meta($id);
     }
-
-    $result = $query->getResult();
 
     // Extract result data into props
     $props = [];
@@ -819,20 +818,5 @@ class BlockGrouper {
 }
 
 class BlockQLRoot {
-
-  public static $context = null;
-  public $id = null;
-
-  public static function setContext($context) {
-    self::$context = $context;
-  }
-
-  public function __construct() {
-    $this->id = self::$context['id'];
-    acf_setup_meta(
-      self::$context['data'] ?? [],
-      self::$context['id'],
-      false
-    );
-  }
+  public function __construct(public int|string $id) {}
 }
