@@ -96,10 +96,9 @@ class EDCore {
     ed_detect_integrations();
 
     add_filter('plugins_url', function ($url, $path, $plugin) {
-      if (strpos($url, "wp-graphql/wp-graphql-acf/src") > 0) {
-        return preg_replace("/.+wp\-content\/themes\/[^\/]+/", ED()->themeURL, $url);
-      }
-      return $url;
+      $theme = wp_normalize_path($this->themePath);
+      if (!str_starts_with($plugin, $theme . '/vendor/wp-graphql/')) return $url;
+      return $this->themeURL . substr(dirname($plugin), strlen($theme)) . '/' . ltrim($path, '/');
     }, 100, 3);
 
     // Allow unused fragments

@@ -33,6 +33,11 @@ class ACFEnums {
       $opts[] = json_encode($key);
     }
     ED()->registerTypedScalar($field->graphql_name, count($opts) ? implode("|", $opts) : 'String');
+    register_graphql_acf_field_type($field->name, [
+      'graphql_type' => self::is_multi_value($field->base_type)
+        ? ['list_of' => ['non_null' => $field->graphql_name]]
+        : $field->graphql_name
+    ]);
 
     /** If ACF has already initted, register the field with the ACF registry now */
     if (acf_did('init')) {
@@ -129,11 +134,6 @@ class ACFEnums {
     return $field;
   }
 
-  /** Let WPGraphQL ACF know that it should include fields of the defined typed */
-  static function _graphql_supported_fields($fields) {
-    return array_merge($fields, array_keys(self::$field_types));
-  }
-
   /** Register all field types with the ACF registry */
   static function install_field_types() {
     foreach (self::$field_types as $field) {
@@ -142,26 +142,7 @@ class ACFEnums {
     }
   }
 
-  /**
-   * Determine the GraphQL type for any ACF enum fields we're aware of
-   */
-  static function _graphql_acf_register_graphql_field($resolver, $type_name, $field_name, $config) {
-    $enum_type = $config['acf_field']['type'];
-    if ($enum_type && isset(self::$field_types[$enum_type])) {
-      $field_type = self::$field_types[$enum_type];
-      $enumTypeName = $field_type->graphql_name;
-      if (self::is_multi_value($field_type->base_type)) {
-        $resolver['type'] = ['list_of' => ['non_null' => $enumTypeName]];
-      } else {
-        $resolver['type'] = $enumTypeName;
-      }
-    }
-    return $resolver;
-  }
-
   static function init() {
     add_action('acf/include_field_types', [__CLASS__, 'install_field_types']);
-    add_filter('wpgraphql_acf_supported_fields', [__CLASS__, '_graphql_supported_fields']);
-    add_filter('wpgraphql_acf_register_graphql_field', [__CLASS__, '_graphql_acf_register_graphql_field'], 1, 4);
   }
 }

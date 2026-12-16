@@ -2,8 +2,7 @@
 
 use ED\AssetManifest;
 use ED\TemplateParts;
-use WPGraphQL\Registry\TypeRegistry;
-use WPGraphQL\ACF\Config;
+use WPGraphQL\Acf\Registry;
 
 class EDBlocks {
 
@@ -16,7 +15,11 @@ class EDBlocks {
     self::loadBlocks();
 
     $config = new BlockQL();
-    add_action('graphql_register_types', [$config, 'init'], 10, 1);
+    add_action('graphql_register_types', [$config, 'init']);
+    add_action('wpgraphql/acf/type_registry/init', [$config, 'registerBlockFields']);
+    add_filter('wpgraphql/acf/pre_get_node_acf_id', function ($id, $node) {
+      return $node instanceof BlockQLRoot ? $node->id : $id;
+    }, 10, 2);
 
     add_action('admin_init', function () {
       wp_add_inline_script('wp-block-editor', "window.ED_BLOCK_TAGS = " . json_encode(self::$coreBlockTags), 'after');
@@ -247,7 +250,7 @@ class EDBlocks {
   static function blockFieldName($name) {
     $parts = explode("/", str_replace("acf/", "", $name));
     $parts = array_map(function ($i) {
-      return Config::camel_case($i);
+      return graphql_format_field_name($i);
     }, $parts);
     return implode("_", $parts);
   }
@@ -260,14 +263,13 @@ class EDBlocks {
   }
 }
 
-class BlockQL extends Config {
+class BlockQL {
 
   public $rules = [];
 
   static $totalCalls = 0;
 
-  public function init(TypeRegistry $type_registry) {
-    $this->type_registry = $type_registry;
+  public function init() {
     $this->rules = $this->getBlockProcessingRules();
 
     add_action('graphql_return_response', function () {
@@ -369,130 +371,59 @@ class BlockQL extends Config {
     ]);
 
     register_graphql_interfaces_to_types(['WithContentBlocks'], ['ContentNode']);
-
-    add_filter('graphql_acf_get_root_id', function ($id, $root) {
-      if ($root instanceof BlockQLRoot) {
-        return $root->id;
-      }
-      return $id;
-    }, 10, 2);
-
-    $this->registerBlockFields();
   }
 
-  public function registerBlockFields() {
-    // Add field groups
-    $field_groups = acf_get_field_groups();
+  public function registerBlockFields(Registry $registry) {
+    // ACF also creates a registry when displaying field group settings.
+    if (!doing_action('graphql_register_types')) return;
 
-    if (empty($field_groups) || !is_array($field_groups)) {
-      return;
-    }
-
-    // Track block field groups
-    $blockFieldConfigs = [];
-    $postFieldConfigs = [];
-
-    // Loop over each field group
-    foreach ($field_groups as $field_group) {
-
-      // Get a list of block names this field group targets
-      $blockNames = [];
-      foreach ($field_group['location'] as $ruleset) {
+    // Several ACF groups can contribute to the same block or post meta field.
+    $groups = [];
+    foreach (acf_get_field_groups() as $group) {
+      $targets = [];
+      foreach ($group['location'] as $ruleset) {
         foreach ($ruleset as $rule) {
-          if ($rule['operator'] == '==' && $rule['param'] == 'block') {
-            $blockNames[] = $rule['value'];
+          if ($rule['operator'] !== '==' || $rule['param'] !== 'block') continue;
+          $block = EDBlocks::getBlock($rule['value']);
+          if (!$block) continue;
+
+          $targets['CurrentBlock'][$block['graphqlFieldName']] = true;
+          $meta = $block['postmeta'] ?? null;
+          foreach ($meta['postTypes'] ?? [] as $postType) {
+            $type = get_post_type_object($postType)->graphql_single_name ?? null;
+            if ($type && !empty($meta['fieldName'])) {
+              $targets[$type][$meta['fieldName']] = true;
+            }
           }
         }
       }
 
-      // Skip this field group, if it doesn't target a block
-      if (count($blockNames) === 0) continue;
-
-      // Create a new schema type for each block
-      foreach ($blockNames as $blockName) {
-        $block = EDBlocks::getBlock($blockName);
-
-        if (!$block) continue;
-
-        $field_name = $block['graphqlFieldName'];
-        $field_group['type'] = 'group';
-        $field_group['name'] = $field_name;
-        $field_group['sub_fields'] = acf_get_fields($field_group['key']);
-
-        if (isset($block['postmeta'])) {
-          $postMeta = $block['postmeta'];
-          if (isset($postMeta['fieldName']) && isset($postMeta['postTypes'])) {
-            $post_field = $postMeta['fieldName'];
-            foreach ($postMeta['postTypes'] as $postTypeName) {
-              $postTypeObject = get_post_type_object($postTypeName);
-              if (!empty($postTypeObject) && isset($postTypeObject->graphql_single_name)) {
-                $target_type = $postTypeObject->graphql_single_name;
-                $config = null;
-                if (!isset($postFieldConfigs[$target_type])) {
-                  $postFieldConfigs[$target_type] = [];
-                }
-                if (!isset($postFieldConfigs[$target_type][$post_field])) {
-                  $config = [
-                    'name' => $post_field,
-                    'acf_field' => $field_group,
-                    'acf_field_group' => null,
-                    'resolve' => function ($root) {
-                      return isset($root) ? $root : null;
-                    }
-                  ];
-                  $config['acf_field']['graphql_types'] = [$target_type];
-                  $config['acf_field']['name'] = $post_field;
-                  $config['acf_field']['graphql_field_name'] = $post_field;
-                  $config['acf_field']['show_in_graphql'] = 1;
-                  $qualifier = "Fields defined in the \"" . $field_group['title'] . "\" field group";
-                  $config['description'] = $field_group['description'] ? $field_group['description'] . ' | ' . $qualifier : $qualifier;
-                  $postFieldConfigs[$target_type][$post_field] = $config;
-                } else {
-                  $postFieldConfigs[$target_type][$post_field]['acf_field']['sub_fields'] = array_merge(
-                    $postFieldConfigs[$target_type][$post_field]['acf_field']['sub_fields'] ?? [],
-                    $field_group['sub_fields']
-                  );
-                }
-              }
-            }
-          }
-        }
-
-        if (!isset($blockFieldConfigs[$blockName])) {
-          $config = [
-            'name' => $field_name,
-            'acf_field' => $field_group,
-            'acf_field_group' => null,
-            'resolve' => function ($root) {
-              return isset($root) ? $root : null;
-            }
-          ];
-          $config['acf_field']['graphql_types'] = ['CurrentBlock'];
-          $config['acf_field']['name'] = $field_name;
-          $config['acf_field']['graphql_field_name'] = $field_name;
-          $config['acf_field']['show_in_graphql'] = 1;
-          $config['postmeta_fields'] = [];
-
-          $qualifier = "Fields defined in the \"" . $field_group['title'] . "\" field group";
-          $config['description'] = $field_group['description'] ? $field_group['description'] . ' | ' . $qualifier : $qualifier;
-          $blockFieldConfigs[$blockName] = $config;
-        } else {
-          $blockFieldConfigs[$blockName]['acf_field']['sub_fields'] = array_merge(
-            $blockFieldConfigs[$blockName]['acf_field']['sub_fields'] ?? [],
-            $field_group['sub_fields']
-          );
+      if (!$targets) continue;
+      $fields = acf_get_fields($group) ?: [];
+      foreach ($targets as $type => $names) {
+        foreach (array_keys($names) as $name) {
+          $groups[$type][$name] = array_merge($groups[$type][$name] ?? [], $fields);
         }
       }
     }
 
-    foreach ($blockFieldConfigs as $config) {
-      $field_name = $config['name'];
-      $this->register_graphql_field("CurrentBlock", $field_name, $config);
-    }
-
-    foreach ($postFieldConfigs as $target_type => $fields) {
-      foreach ($fields as $field_name => $config) {
-        $this->register_graphql_field($target_type, $field_name, $config);
+    foreach ($groups as $type => $fields) {
+      foreach ($fields as $name => $subFields) {
+        // ACF derives field names from type names. Bind them separately so
+        // Event.info and Venue.info have distinct types and block IDs keep underscores.
+        $group = [
+          'key' => "group_ed_{$type}_{$name}",
+          'graphql_field_name' => $type . '_' . $name,
+          'sub_fields' => $subFields,
+          'location' => [],
+        ];
+        $registry->register_acf_field_groups_to_graphql([$group]);
+        register_graphql_field($type, $name, [
+          'type' => $registry->get_field_group_graphql_type_name($group),
+          'allowFieldUnderscores' => true,
+          'isPreviewable' => true,
+          'resolve' => static fn($node) => ['node' => $node, 'acf_field_group' => $group],
+        ]);
       }
     }
   }

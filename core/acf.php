@@ -72,49 +72,26 @@ if (class_exists("acf_field")) {
       $this->hooks['render'] = @$args['render'];
       $this->hooks['renderSettings'] = @$args['renderSettings'];
 
-      $this->graphqlTypeName = @$args['type'] ? $args['type'] : 'ED' . ucfirst(WPGraphQL\ACF\Config::camel_case($name . '_Field_Value'));
+      $this->graphqlTypeName = $args['type'] ?? 'ED' . graphql_format_type_name($name . '_Field_Value');
 
       // Register object type?
       if (@$args['objectType']) {
         register_graphql_object_type($this->graphqlTypeName, $args['objectType']);
       }
 
-      // Add this field type to WPGraphQL ACF's supported field types
-      add_filter('wpgraphql_acf_supported_fields', function ($types) {
-        $types[] = $this->name;
-        return $types;
-      });
+      register_graphql_acf_field_type($name, ['graphql_type' => $this->graphqlTypeName]);
+      if ($this->hooks['resolve']) {
+        add_filter('wpgraphql/acf/get_graphql_field_config', function ($config) {
+          if (($config['acf_field']['type'] ?? null) !== $this->name) return $config;
 
-      // // Convert the database value to the normalized value
-      // add_filter('graphql_acf_field_value', function ($value, $acf_field, $root, $id) {
-      //   if ($acf_field['type'] === $this->name) {
-      //     $loadValue = $this->hooks['loadValue'];
-      //     // $resolve = $this->hooks['resolve'];
-      //     if ($loadValue) {
-      //       $value = $loadValue($value, $id, $acf_field);
-      //     }
-      //     // if ($resolve) {
-      //     //   $value = $resolve($value, $acf_field, $root, $id);
-      //     // }
-
-      //     return $value;
-      //   }
-      //   return $value;
-      // }, 1, 4);
-
-      add_filter('wpgraphql_acf_register_graphql_field', function ($resolver, $type_name, $field_name, $config) {
-        if ($config['acf_field']['type'] === $this->name) {
-          $resolver['type'] = $this->graphqlTypeName;
-          if ($this->hooks['resolve']) {
-            $originalResolve = $resolver['resolve'];
-            $resolver['resolve'] = function ($root, $args, $context, $info) use ($originalResolve) {
-              $value = $originalResolve($root, $args, $context, $info);
-              return $this->hooks['resolve']($root, $args, $context, $info, $value);
-            };
-          }
-        }
-        return $resolver;
-      }, 1, 4);
+          $resolve = $config['resolve'];
+          $config['resolve'] = function ($root, $args, $context, $info) use ($resolve) {
+            $value = $resolve($root, $args, $context, $info);
+            return $this->hooks['resolve']($root['node'] ?? $root, $args, $context, $info, $value);
+          };
+          return $config;
+        });
+      }
 
       parent::__construct();
     }
@@ -263,13 +240,5 @@ if (class_exists("acf_field")) {
     function update_field($field) {
       return $field;
     }
-  }
-}
-
-/**
- * Hides the notice about WPGraphQL ACF v2 being available
- */
-if (!class_exists('WPGraphQLAcf')) {
-  class WPGraphQLAcf {
   }
 }
