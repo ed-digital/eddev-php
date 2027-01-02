@@ -3,8 +3,8 @@
   "description": "Composer package for ED.'s WordPress-React Sites",
   "version": "1.0.0",
   "require": {
-    "wp-graphql/wp-graphql": "^2.31",
-    "wp-graphql/wpgraphql-acf": "^3.3"
+    "wp-graphql/wp-graphql": "^2.32",
+    "wp-graphql/wpgraphql-acf": "^3.3.1"
   },
   "autoload": {
     "psr-4": {

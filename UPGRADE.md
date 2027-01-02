@@ -1,6 +1,6 @@
 # Upgrading eddev-php from v2 to v3
 
-v3 upgrades **WPGraphQL 1.32.1 → 2.31.0** and **WPGraphQL for ACF 0.5.3 → 3.3.0**.
+v3 upgrades **WPGraphQL 1.32.1 → 2.32.0** and **WPGraphQL for ACF 0.5.3 → 3.3.1**.
 The latter changes Composer name to `wp-graphql/wpgraphql-acf`. No eddev JS upgrade is required.
 
 ## 1. Update the theme’s `composer.json`
@@ -19,24 +19,24 @@ repositories defined by dependencies.
   "package": [
     {
       "name": "wp-graphql/wp-graphql",
-      "version": "2.31.0",
+      "version": "2.32.0",
       "license": "GPL-3.0-or-later",
       "require": { "php": "^7.4 || ^8.0", "ext-mbstring": "*" },
       "dist": {
         "type": "zip",
-        "url": "https://github.com/wp-graphql/wp-graphql/releases/download/wp-graphql/v2.31.0/wp-graphql.zip",
-        "shasum": "a546fee187b3d59dfdb79aaa0004d1be19a6afc4"
+        "url": "https://github.com/wp-graphql/wp-graphql/releases/download/wp-graphql/v2.32.0/wp-graphql.zip",
+        "shasum": "9d2ea3385f2ee57cc6ad5cc2e4dafe3185fcd31b"
       }
     },
     {
       "name": "wp-graphql/wpgraphql-acf",
-      "version": "3.3.0",
+      "version": "3.3.1",
       "license": "GPL-3.0-or-later",
-      "require": { "wp-graphql/wp-graphql": "^2.31" },
+      "require": { "wp-graphql/wp-graphql": "^2.32" },
       "dist": {
         "type": "zip",
-        "url": "https://github.com/wp-graphql/wp-graphql/releases/download/wp-graphql-acf/v3.3.0/wp-graphql-acf.zip",
-        "shasum": "cf237046df1526d9a37215fc81a3dd35f7406ad7"
+        "url": "https://github.com/wp-graphql/wp-graphql/releases/download/wp-graphql-acf/v3.3.1/wp-graphql-acf.zip",
+        "shasum": "41f32780e90c212d79ee9fd61272f31d5aa6d56d"
       }
     }
   ]
@@ -50,8 +50,8 @@ Run `composer update ed-digital/eddev-php 'wp-graphql/*' -W` and commit `compose
 ## 2. Update `functions.php`
 
 Replace the old autoloader, plugin includes and boot call with the following.
-Keep your existing `init` hook. Themes load after `plugins_loaded`, so start
-the bundled ACF integration explicitly.
+Keep your existing `init` hook. WPGraphQL for ACF 3.3.1 starts automatically on
+`after_setup_theme`; remove any manual `WPGraphQLAcf` initialisation.
 
 ```php
 require_once __DIR__ . '/vendor/autoload.php';
@@ -60,7 +60,6 @@ if (!defined('WPGRAPHQL_VERSION')) {
 }
 if (!defined('WPGRAPHQL_FOR_ACF_VERSION')) {
   require_once __DIR__ . '/vendor/wp-graphql/wpgraphql-acf/wpgraphql-acf.php';
-  if (did_action('plugins_loaded')) (new WPGraphQLAcf())->init();
 }
 \ED\Boot::boot();
 ```
